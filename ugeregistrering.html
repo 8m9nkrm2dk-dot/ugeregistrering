@@ -1,0 +1,258 @@
+
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Min ugeregistrering</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #f3f5f8;
+  color: #263445;
+  font-family: Arial, sans-serif;
+}
+header {
+  background: #263f56;
+  color: white;
+  padding: 22px 18px;
+}
+header h1 { margin: 0 0 6px; font-size: 23px; }
+header p { margin: 0; color: #dce5ed; font-size: 13px; }
+main { max-width: 760px; margin: auto; padding: 16px; }
+.navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 15px;
+}
+button {
+  border: 0;
+  border-radius: 9px;
+  padding: 12px 15px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.nav { background: white; color: #263f56; }
+.export {
+  width: 100%;
+  background: #263f56;
+  color: white;
+  font-weight: bold;
+  margin: 12px 0;
+}
+.today {
+  background: #e4edf5;
+  border-radius: 10px;
+  padding: 13px;
+  margin-bottom: 15px;
+  font-size: 14px;
+}
+.day {
+  background: white;
+  border-radius: 13px;
+  padding: 16px;
+  margin-bottom: 13px;
+  box-shadow: 0 2px 7px #00000009;
+}
+.day h3 { margin: 0 0 14px; color: #263f56; }
+.field { margin-bottom: 13px; }
+.field:last-child { margin-bottom: 0; }
+label {
+  display: block;
+  font-size: 14px;
+  font-weight: bold;
+  margin-bottom: 6px;
+}
+textarea {
+  width: 100%;
+  min-height: 65px;
+  resize: vertical;
+  border: 1px solid #dce2e8;
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+  font-size: 14px;
+  background: #fafbfd;
+}
+textarea:focus {
+  outline: 2px solid #8daec9;
+  border-color: transparent;
+}
+.status {
+  font-size: 12px;
+  color: #54806b;
+  text-align: center;
+  padding: 10px;
+}
+@media print {
+  body { background: white; }
+  header { background: white; color: black; padding: 5px 0; }
+  header p { color: #555; }
+  main { max-width: none; padding: 0; }
+  .navigation, .export, .status { display: none !important; }
+  .day {
+    box-shadow: none;
+    border: 1px solid #ddd;
+    break-inside: avoid;
+    margin-bottom: 10px;
+  }
+  textarea {
+    background: white;
+    border: 1px solid #ddd;
+    min-height: 45px;
+    resize: none;
+  }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Min ugeregistrering</h1>
+  <p>Daglig registrering af søvn, aktivitet, lektier og adfærd</p>
+</header>
+
+<main>
+  <div class="navigation">
+    <button class="nav" onclick="changeWeek(-1)">← Forrige</button>
+    <button class="nav" onclick="goToday()">I dag</button>
+    <button class="nav" onclick="changeWeek(1)">Næste →</button>
+  </div>
+
+  <div class="today" id="weekTitle"></div>
+
+  <button class="export" onclick="window.print()">
+    ↓ Eksportér uge som PDF
+  </button>
+
+  <div id="days"></div>
+  <div class="status" id="status">Registreringer gemmes automatisk på denne enhed.</div>
+</main>
+
+<script>
+const fields = ["Søvn", "Aktivitet", "Lektier", "Adfærd"];
+const names = ["Mandag", "Tirsdag", "Onsdag",
+               "Torsdag", "Fredag", "Lørdag", "Søndag"];
+
+let currentMonday = getMonday(new Date());
+let saveTimer;
+
+function getMonday(date) {
+  const d = new Date(date);
+  d.setHours(0,0,0,0);
+  const day = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - day);
+  return d;
+}
+
+function addDays(date, n) {
+  const d = new Date(date);
+  d.setDate(d.getDate() + n);
+  return d;
+}
+
+function isoWeek(date) {
+  const d = new Date(Date.UTC(
+    date.getFullYear(), date.getMonth(), date.getDate()
+  ));
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+}
+
+function dateKey(date) {
+  return date.getFullYear() + "-" +
+    String(date.getMonth()+1).padStart(2,"0") + "-" +
+    String(date.getDate()).padStart(2,"0");
+}
+
+function formatDate(date) {
+  return date.toLocaleDateString("da-DK", {
+    day:"numeric", month:"short", year:"numeric"
+  });
+}
+
+function storageKey(date) {
+  return "ugeregistrering-" + dateKey(date);
+}
+
+function readDay(date) {
+  try {
+    return JSON.parse(localStorage.getItem(storageKey(date)) || "{}");
+  } catch(e) { return {}; }
+}
+
+function render() {
+  const sunday = addDays(currentMonday, 6);
+  const week = isoWeek(currentMonday);
+
+  document.getElementById("weekTitle").innerHTML =
+    "<strong>Uge " + week + " · " +
+    currentMonday.getFullYear() + "</strong><br>" +
+    formatDate(currentMonday) + " – " + formatDate(sunday);
+
+  const container = document.getElementById("days");
+  container.innerHTML = "";
+
+  for (let i=0; i<7; i++) {
+    const date = addDays(currentMonday, i);
+    const data = readDay(date);
+    const card = document.createElement("section");
+    card.className = "day";
+
+    const heading = document.createElement("h3");
+    heading.textContent = names[i] + " · " + formatDate(date);
+    card.appendChild(heading);
+
+    fields.forEach(field => {
+      const wrapper = document.createElement("div");
+      wrapper.className = "field";
+
+      const label = document.createElement("label");
+      label.textContent = field;
+
+      const input = document.createElement("textarea");
+      input.placeholder = "Skriv dagens observationer her...";
+      input.value = data[field] || "";
+      input.setAttribute("aria-label", names[i] + " - " + field);
+
+      input.addEventListener("input", () => {
+        const updated = readDay(date);
+        updated[field] = input.value;
+        localStorage.setItem(storageKey(date), JSON.stringify(updated));
+
+        document.getElementById("status").textContent =
+          "✓ Gemt automatisk på denne enhed";
+      });
+
+      wrapper.appendChild(label);
+      wrapper.appendChild(input);
+      card.appendChild(wrapper);
+    });
+
+    container.appendChild(card);
+  }
+
+  document.getElementById("status").textContent =
+    "Registreringerne gemmes automatisk på denne enhed.";
+}
+
+function changeWeek(direction) {
+  currentMonday = addDays(currentMonday, direction * 7);
+  render();
+  window.scrollTo(0,0);
+}
+
+function goToday() {
+  currentMonday = getMonday(new Date());
+  render();
+  window.scrollTo(0,0);
+}
+
+render();
+</script>
+</body>
+</html>
